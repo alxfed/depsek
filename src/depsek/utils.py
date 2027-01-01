@@ -71,7 +71,7 @@ def call_function(func, func_args):
     return result
 
 
-def query(payload, url_suffix):
+def query(payload, url_suffix: str = "/responses"):
     # Convert data dictionary to JSON and encode it to bytes
     data_bytes = json.dumps(payload).encode('utf-8')
     # Create the Request object
@@ -101,7 +101,70 @@ def query(payload, url_suffix):
         return {}
 
 
-def streaming_query(payload, url_suffix):
+def streaming_query(payload: dict, url_suffix: str = "/responses"):
+    """ """
+    data_bytes = json.dumps(payload).encode("utf-8")
+
+    req = urllib.request.Request(
+        f"{api_base}{url_suffix}",
+        data=data_bytes,
+        headers=headers,
+        method="POST",
+    )
+
+    try:
+        output = None
+        with urllib.request.urlopen(req) as resp:
+            while True:
+                raw_line = resp.readline()
+                if not raw_line:
+                    break
+
+                line = raw_line.decode("utf-8").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+
+                event = json.loads(data_str)
+                etype = event.get("type")
+
+                # 1. Live text tokens
+                if etype == "response.output_text.delta":
+                    print(event["delta"], end="", flush=True)
+
+                # 2. Live tool-call argument chunks
+                elif etype == "response.function_call_arguments.delta":
+                    print(event["delta"], end="", flush=True)
+
+                # 3. Terminal event: holds the complete response object
+                elif etype in ("response.completed", "response.incomplete"):
+                    output = event["response"]
+                    break
+
+                # 4. Stream-level or generation error
+                elif etype in ("response.failed", "error"):
+                    raise RuntimeError(f"Stream failed: {event}")
+
+        if output is None:
+            raise RuntimeError("Stream ended without a terminal response event.")
+
+        return output
+
+    except urllib.error.HTTPError as e:
+        error_info = e.read().decode("utf-8", errors="ignore")
+        print(f"HTTP Error {e.code}: {e.reason}")
+        print(f"Error Details: {error_info}")
+        return {}
+
+    except urllib.error.URLError as e:
+        print(f"Failed to reach the server: {e.reason}")
+        return {}
+
+
+def streaming_query_old(payload, url_suffix):
     # Convert data dictionary to JSON and encode it to bytes
     data_bytes = json.dumps(payload).encode('utf-8')
     # Create the Request object
