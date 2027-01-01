@@ -32,7 +32,6 @@ def respond(messages=None, instructions=None, tools=None, **kwargs):
         "previous_response_id": kwargs.get("previous_response_id", None),
         "max_output_tokens": kwargs.get("max_tokens", 132000),
         "prompt_cache_retention": "in_memory",
-        "include": ["reasoning.encrypted_content"],
         "reasoning": {
             "effort": "high",
             "summary": "detailed"
@@ -43,7 +42,7 @@ def respond(messages=None, instructions=None, tools=None, **kwargs):
         payload['tools'] = tools
         payload['parallel_tool_calls'] = True
         payload['max_tool_calls'] = kwargs.get("max_tool_calls", None)
-        payload['tool_choice'] = 'auto'
+        payload['tool_choice'] = kwargs.get('tool_choice', 'auto')
 
     while True:
         # Query the API

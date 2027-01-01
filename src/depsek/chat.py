@@ -70,7 +70,7 @@ def chat_complete(messages=None, instructions=None, tools=None, **kwargs):
     # Tools if there are some
     if tools:
         payload['tools'] = tools
-        payload['tool_choice'] = 'auto'
+        payload['tool_choice'] = kwargs.get('tool_choice', 'auto')
 
     while True:
         # Query the API
