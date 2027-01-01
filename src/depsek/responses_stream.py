@@ -5,9 +5,8 @@
 This source code is licensed under the license found in the
 LICENSE file in the root directory of this source tree.
 """
-import json, urllib.request
-from os import environ
 from .utils import (query,
+                    streaming_query,
                     default_model,
                     get_function,
                     get_func_args,
@@ -18,18 +17,6 @@ from .utils import (query,
 def responses_stream(messages=None, instructions=None, tools=None, **kwargs):
     """ All parameters should be in kwargs, but they are optional
     """
-    # The configuration.
-    api_key = environ.get("DEPSEK_API_KEY", '')
-    default_model = environ.get("DEPSEK_DEFAULT_MODEL", 'deepseek-v4-pro')
-    api_base = environ.get("DEPSEK_API_BASE", "https://api.deepseek.com")
-
-    # Set the mandatory headers
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {api_key}",
-        "User-Agent": "depsek"
-    }
-
     # Receive the instruction
     instruction = kwargs.get('system_instruction', instructions)
 
@@ -55,46 +42,37 @@ def responses_stream(messages=None, instructions=None, tools=None, **kwargs):
 
     payload = {**payload, "stream": True}
 
-    req = urllib.request.Request(
-        f'{api_base}/requests',
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-    )
+    while True:
+        # Query the API
+        result = streaming_query(payload, '/responses')
+        # id of the response
+        response_id = result['id']
+        thoughts, text, function_calls = decode_output(result.get('output', {}))
 
-    final_response = None
+        if function_calls:
+            function_outputs_messages = []
+            for function_call in function_calls:
+                call_id = function_call.get('call_id')
+                func_name = function_call.get('name')
+                func_args_str = function_call.get('arguments', {})
 
-    with urllib.request.urlopen(req) as resp:
-        for raw_line in resp:
-            line = raw_line.decode("utf-8").rstrip("\r\n")
+                # Look up tool by name in globals and in caller frames
+                func = get_function(func_name)
+                func_args = get_func_args(func_args_str)
+                result = call_function(func, func_args)
 
-            # Skip blank keep-alive lines and "event: ..." headers (type is also inside the JSON)
-            if not line or not line.startswith("data: "):
-                continue
+                tool_message = {
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": result
+                }
+                function_outputs_messages.append(tool_message)
 
-            data_str = line[6:]  # Strip "data: " prefix
-            if data_str == "[DONE]":
-                break
+            # Now that all responses have been gathered
+            # we can change the payload and send them back
+            payload['previous_response_id'] = response_id
+            payload['input'] = function_outputs_messages
+        else:
+            break
 
-            event = json.loads(data_str)
-            etype = event.get("type")
-
-            # 1. Live text tokens (if the model outputs text)
-            if etype == "response.output_text.delta":
-                print(event["delta"], end="", flush=True)
-
-            # 2. Live tool-call argument chunks (optional progress display)
-            elif etype == "response.function_call_arguments.delta":
-                print(event["delta"], end="", flush=True)
-
-            # 3. Terminal event: holds the complete response object (including full output[])
-            elif etype in ("response.completed", "response.incomplete"):
-                final_response = event["response"]
-
-            # 4. Stream-level or generation error
-            elif etype in ("response.failed", "error"):
-                raise RuntimeError(f"Stream failed: {event}")
-
-    if final_response is None:
-        raise RuntimeError("Stream ended without a terminal response event.")
-
-    return final_response
+    return thoughts, text

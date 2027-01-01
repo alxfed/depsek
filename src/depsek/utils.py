@@ -101,6 +101,66 @@ def query(payload, url_suffix):
         return {}
 
 
+def streaming_query(payload, url_suffix):
+    # Convert data dictionary to JSON and encode it to bytes
+    data_bytes = json.dumps(payload).encode('utf-8')
+    # Create the Request object
+    req = urllib.request.Request(
+        f'{api_base}{url_suffix}',
+        data=data_bytes,
+        headers=headers,
+        method="POST")
+    # Try to query
+    try:
+        output = None
+        # Execute the request
+        with urllib.request.urlopen(req) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8").rstrip("\r\n")
+
+                # Skip blank keep-alive lines and "event: ..." headers (type is also inside the JSON)
+                if not line or not line.startswith("data: "):
+                    continue
+
+                data_str = line[6:]  # Strip "data: " prefix
+                if data_str == "[DONE]":
+                    break
+
+                event = json.loads(data_str)
+                etype = event.get("type")
+
+                # 1. Live text tokens (if the model outputs text)
+                if etype == "response.output_text.delta":
+                    print(event["delta"], end="", flush=True)
+
+                # 2. Live tool-call argument chunks (optional progress display)
+                elif etype == "response.function_call_arguments.delta":
+                    print(event["delta"], end="", flush=True)
+
+                # 3. Terminal event: holds the complete response object (including full output[])
+                elif etype in ("response.completed", "response.incomplete"):
+                    output = event["response"]
+
+                # 4. Stream-level or generation error
+                elif etype in ("response.failed", "error"):
+                    raise RuntimeError(f"Stream failed: {event}")
+
+        if output is None:
+            raise RuntimeError("Stream ended without a terminal response event.")
+
+    except urllib.error.HTTPError as e:
+        # Handle HTTP errors (e.g., 401 Unauthorized, 400 Bad Request)
+        error_info = e.read().decode('utf-8', errors='ignore')
+        print(f"HTTP Error {e.code}: {e.reason}")
+        print(f"Error Details: {error_info}")
+        return {}
+
+    except urllib.error.URLError as e:
+        # Handle network/connection errors
+        print(f"Failed to reach the server: {e.reason}")
+        return {}
+
+
 def decode_output(output):
     # Parse the result
     text = ''; thoughts = ''
