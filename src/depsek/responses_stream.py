@@ -5,13 +5,12 @@
 This source code is licensed under the license found in the
 LICENSE file in the root directory of this source tree.
 """
-from .utils import (query,
-                    streaming_query,
+from .utils import (streaming_query,
                     default_model,
                     get_function,
                     get_func_args,
                     call_function,
-                    decode_output)
+                    decode_response)
 
 
 def responses_stream(messages=None, instructions=None, tools=None, **kwargs):
@@ -47,7 +46,7 @@ def responses_stream(messages=None, instructions=None, tools=None, **kwargs):
         result = streaming_query(payload, '/responses')
         # id of the response
         response_id = result['id']
-        thoughts, text, function_calls = decode_output(result.get('output', {}))
+        thoughts, text, function_calls = decode_response(result.get('output', {}))
 
         if function_calls:
             function_outputs_messages = []
